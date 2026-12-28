@@ -145,7 +145,9 @@ async function route(request, env) {
     const data = await bodyJson(request);
     const title = String(data.title || "").trim();
     if (!title || title.length > 160) return json({ error: "عنوان الدرس غير صحيح" }, 400);
-    const position = Number(data.position || 0);
+    const nextPosition = await env.DB.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next_position FROM lessons WHERE course_id=?").bind(lessonsMatch[1]).first();
+    const position = Number.isInteger(Number(data.position)) && data.position !== undefined ? Number(data.position) : Number(nextPosition?.next_position || 0);
+    if (!Number.isSafeInteger(position) || position < 0) return json({ error: "ترتيب الدرس غير صحيح" }, 400);
     const id = uid();
     await env.DB.prepare("INSERT INTO lessons (id,course_id,title,description,position,video_url,duration_seconds) VALUES (?,?,?,?,?,?,?)")
       .bind(id, lessonsMatch[1], title, String(data.description || "").slice(0, 3000), position, data.videoUrl ? String(data.videoUrl).slice(0, 2000) : null, Math.max(0, Number(data.durationSeconds || 0))).run();
