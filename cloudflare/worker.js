@@ -115,7 +115,7 @@ async function route(request, env) {
       if (!tokenResponse.ok || !tokenData.access_token) return json({ error: "تعذر التحقق من حساب Google" }, 401);
       const profileResponse = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", { headers: { authorization: "Bearer " + tokenData.access_token } });
       const profile = await profileResponse.json();
-      email = String(profile.email || "").toLowerCase();
+      email = profile.verified_email === true ? String(profile.email || "").toLowerCase() : "";
       displayName = String(profile.name || "");
       avatarUrl = String(profile.picture || "");
     } else {
@@ -130,12 +130,9 @@ async function route(request, env) {
       const profile = await profileResponse.json();
       displayName = String(profile.name || profile.login || "");
       avatarUrl = String(profile.avatar_url || "");
-      email = String(profile.email || "").toLowerCase();
-      if (!email) {
-        const emailsResponse = await fetch("https://api.github.com/user/emails", { headers });
-        const emails = await emailsResponse.json();
-        email = String((Array.isArray(emails) ? emails.find((x) => x.primary && x.verified) || emails.find((x) => x.verified) : null)?.email || "").toLowerCase();
-      }
+      const emailsResponse = await fetch("https://api.github.com/user/emails", { headers });
+      const emails = await emailsResponse.json();
+      email = String((Array.isArray(emails) ? emails.find((x) => x.primary && x.verified) || emails.find((x) => x.verified) : null)?.email || "").toLowerCase();
     }
     if (!email || !email.includes("@")) return json({ error: "لم نستطع الحصول على بريد موثق من الحساب. اجعل بريدك متاحًا ثم حاول مجددًا." }, 400);
     let user = await env.DB.prepare("SELECT id,profile_complete FROM users WHERE email=?").bind(email).first();
