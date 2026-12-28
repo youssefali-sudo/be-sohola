@@ -70,9 +70,9 @@ async function route(request, env) {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   if (request.method === "GET" && path === "/health") return json({ ok: true, service: "be-sohola-api" });
 
-  const oauthStart = path.match(/^\\/auth\\/oauth\\/(google|github)$/);
+  const oauthStart = path === "/auth/oauth/google" ? "google" : path === "/auth/oauth/github" ? "github" : null;
   if (request.method === "GET" && oauthStart) {
-    const provider = oauthStart[1];
+    const provider = oauthStart;
     const clientId = provider === "google" ? env.GOOGLE_CLIENT_ID : env.GITHUB_CLIENT_ID;
     if (!clientId) return json({ error: "تسجيل الدخول بهذا المزود غير مُعد بعد" }, 503);
     const state = randomToken();
@@ -93,9 +93,9 @@ async function route(request, env) {
     }
     return Response.redirect(authUrl.toString(), 302);
   }
-  const oauthCallback = path.match(/^\\/auth\\/oauth\\/(google|github)\\/callback$/);
+  const oauthCallback = path === "/auth/oauth/google/callback" ? "google" : path === "/auth/oauth/github/callback" ? "github" : null;
   if (request.method === "GET" && oauthCallback) {
-    const provider = oauthCallback[1];
+    const provider = oauthCallback;
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
     if (!code || !state) return json({ error: "بيانات تسجيل الدخول غير مكتملة" }, 400);
