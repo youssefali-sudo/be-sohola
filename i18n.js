@@ -23,15 +23,15 @@ const courseWords={
 "أساسيات إدارة المشروعات":["Project Management Fundamentals","Les bases de la gestion de projet","Fundamentos de gestión de proyectos"],
 "تعلم التخطيط وتنظيم الأفكار والمشروعات.":["Learn to plan and organize ideas and projects.","Apprenez à planifier et organiser idées et projets.","Aprende a planificar y organizar ideas y proyectos."]
 };
-let lang='ar';
+let lang='ar';const originalText=new WeakMap();const originalAttrs=new WeakMap();
 function translate(s){if(lang==='ar')return s;let row=courseWords[s];if(row)return row[({en:0,fr:1,es:2})[lang]]||s;return (dict[lang]&&dict[lang][s])||s;}
 function apply(){
  document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';
  document.body.style.fontFamily=lang==='ar'?'Tajawal,sans-serif':'Arial,sans-serif';
  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
  const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
- nodes.forEach(n=>{let raw=n.nodeValue.trim();if(raw)n.nodeValue=n.nodeValue.replace(raw,translate(raw));});
- document.querySelectorAll('[placeholder],[alt],[title]').forEach(el=>['placeholder','alt','title'].forEach(a=>{if(el.hasAttribute(a))el.setAttribute(a,translate(el.getAttribute(a)));}));
+ nodes.forEach(n=>{if(!originalText.has(n))originalText.set(n,n.nodeValue);const source=originalText.get(n);const raw=source.trim();if(raw)n.nodeValue=source.replace(raw,translate(raw));});
+ document.querySelectorAll('[placeholder],[alt],[title]').forEach(el=>['placeholder','alt','title'].forEach(a=>{if(el.hasAttribute(a)){let key=el.tagName+'|'+a;if(!originalAttrs.has(el))originalAttrs.set(el,{});const saved=originalAttrs.get(el);if(saved[a]===undefined)saved[a]=el.getAttribute(a);el.setAttribute(a,translate(saved[a]));}}));
  const p=document.getElementById('languagePicker');if(p)p.value=lang;
  document.title=translate('منصة التعلم وصناعة الكورسات');
 }
