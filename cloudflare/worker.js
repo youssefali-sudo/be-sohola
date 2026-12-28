@@ -55,7 +55,7 @@ async function currentUser(request, env) {
   const token = cookieValue(request, "bs_session");
   if (!token) return null;
   const row = await env.DB.prepare(
-    "SELECT u.id, u.full_name, u.email, u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id_hash=? AND s.expires_at > datetime('now')"
+    "SELECT u.id, u.full_name, u.email, u.role, u.profile_complete FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id_hash=? AND s.expires_at > datetime('now')"
   ).bind(await digest(token)).first();
   return row || null;
 }
@@ -162,7 +162,7 @@ async function route(request, env) {
     const governorate = String(data.governorate || "").trim();
     const category = String(data.category || "").trim();
     if (fullName.length < 2 || fullName.length > 80) return json({ error: "اكتب الاسم بشكل صحيح" }, 400);
-    if (!/^\\+?[0-9\\s()-]{8,20}$/.test(phone)) return json({ error: "رقم الهاتف غير صحيح" }, 400);
+    if (!/^\+?[0-9\s()-]{8,20}$/.test(phone)) return json({ error: "رقم الهاتف غير صحيح" }, 400);
     if (!Number.isInteger(age) || age < 13 || age > 100) return json({ error: "العمر يجب أن يكون بين 13 و100 سنة" }, 400);
     if (!country || country.length > 80 || !governorate || governorate.length > 80 || !category || category.length > 80) return json({ error: "أكمل الدولة والمحافظة والفئة" }, 400);
     await env.DB.prepare("UPDATE users SET full_name=?,phone=?,age=?,country=?,governorate=?,category=?,religion=?,profile_complete=1,updated_at=datetime('now') WHERE id=?")
@@ -181,7 +181,7 @@ async function route(request, env) {
     const category = String(data.category || "").trim();
     if (fullName.length < 2 || fullName.length > 80) return json({ error: "اكتب اسمًا صحيحًا" }, 400);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 190) return json({ error: "البريد الإلكتروني غير صحيح" }, 400);
-    if (!/^\\+?[0-9\\s()-]{8,20}$/.test(phone)) return json({ error: "رقم الهاتف غير صحيح" }, 400);
+    if (!/^\+?[0-9\s()-]{8,20}$/.test(phone)) return json({ error: "رقم الهاتف غير صحيح" }, 400);
     if (!Number.isInteger(age) || age < 13 || age > 100) return json({ error: "العمر يجب أن يكون بين 13 و100 سنة" }, 400);
     if (!country || !governorate || !category) return json({ error: "أكمل الدولة والمحافظة والفئة" }, 400);
     if (password.length < 10 || password.length > 128) return json({ error: "كلمة المرور يجب أن تكون 10 أحرف على الأقل" }, 400);
