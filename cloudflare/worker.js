@@ -181,10 +181,14 @@ async function route(request, env) {
     const category = String(data.category || "").trim();
     if (fullName.length < 2 || fullName.length > 80) return json({ error: "اكتب اسمًا صحيحًا" }, 400);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 190) return json({ error: "البريد الإلكتروني غير صحيح" }, 400);
-    if (!/^\\+?[0-9\\s()-]{8,20}$/.test(phone)) return json({ error: "رقم الهاتف غير صحيح" }, 400);\n    if (!Number.isInteger(age) || age < 13 || age > 100) return json({ error: "العمر يجب أن يكون بين 13 و100 سنة" }, 400);\n    if (!country || !governorate || !category) return json({ error: "أكمل الدولة والمحافظة والفئة" }, 400);\n    if (password.length < 10 || password.length > 128) return json({ error: "كلمة المرور يجب أن تكون 10 أحرف على الأقل" }, 400);
+    if (!/^\\+?[0-9\\s()-]{8,20}$/.test(phone)) return json({ error: "رقم الهاتف غير صحيح" }, 400);
+    if (!Number.isInteger(age) || age < 13 || age > 100) return json({ error: "العمر يجب أن يكون بين 13 و100 سنة" }, 400);
+    if (!country || !governorate || !category) return json({ error: "أكمل الدولة والمحافظة والفئة" }, 400);
+    if (password.length < 10 || password.length > 128) return json({ error: "كلمة المرور يجب أن تكون 10 أحرف على الأقل" }, 400);
     const id = uid();
     try {
-      await env.DB.prepare("INSERT INTO users (id,full_name,email,password_hash,phone,age,country,governorate,category,religion,profile_complete) VALUES (?,?,?,?,?,?,?,?,?,?,1)")\n        .bind(id, fullName, email, await passwordHash(password), phone, age, country, governorate, category, data.religion ? String(data.religion).slice(0, 60) : null).run();
+      await env.DB.prepare("INSERT INTO users (id,full_name,email,password_hash,phone,age,country,governorate,category,religion,profile_complete) VALUES (?,?,?,?,?,?,?,?,?,?,1)")
+        .bind(id, fullName, email, await passwordHash(password), phone, age, country, governorate, category, data.religion ? String(data.religion).slice(0, 60) : null).run();
     } catch {
       return json({ error: "هذا البريد مسجل بالفعل" }, 409);
     }
