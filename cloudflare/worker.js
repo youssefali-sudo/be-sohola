@@ -69,18 +69,122 @@ async function route(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   if (request.method === "GET" && path === "/health") return json({ ok: true, service: "be-sohola-api" });
+
+  const oauthStart = path.match(/^\\/auth\\/oauth\\/(google|github)$/);
+  if (request.method === "GET" && oauthStart) {
+    const provider = oauthStart[1];
+    const clientId = provider === "google" ? env.GOOGLE_CLIENT_ID : env.GITHUB_CLIENT_ID;
+    if (!clientId) return json({ error: "تسجيل الدخول بهذا المزود غير مُعد بعد" }, 503);
+    const state = randomToken();
+    await env.DB.prepare("INSERT INTO oauth_states (state_hash,provider,expires_at) VALUES (?,?,datetime('now','+10 minutes'))")
+      .bind(await digest(state), provider).run();
+    const redirectUri = new URL("/auth/oauth/" + provider + "/callback", url.origin).toString();
+    const authUrl = provider === "google"
+      ? new URL("https://accounts.google.com/o/oauth2/v2/auth")
+      : new URL("https://github.com/login/oauth/authorize");
+    authUrl.searchParams.set("client_id", clientId);
+    authUrl.searchParams.set("redirect_uri", redirectUri);
+    authUrl.searchParams.set("state", state);
+    if (provider === "google") {
+      authUrl.searchParams.set("response_type", "code");
+      authUrl.searchParams.set("scope", "openid email profile");
+    } else {
+      authUrl.searchParams.set("scope", "read:user user:email");
+    }
+    return Response.redirect(authUrl.toString(), 302);
+  }
+  const oauthCallback = path.match(/^\\/auth\\/oauth\\/(google|github)\\/callback$/);
+  if (request.method === "GET" && oauthCallback) {
+    const provider = oauthCallback[1];
+    const code = url.searchParams.get("code");
+    const state = url.searchParams.get("state");
+    if (!code || !state) return json({ error: "بيانات تسجيل الدخول غير مكتملة" }, 400);
+    const stateHash = await digest(state);
+    const savedState = await env.DB.prepare("SELECT provider FROM oauth_states WHERE state_hash=? AND provider=? AND expires_at>datetime('now')")
+      .bind(stateHash, provider).first();
+    await env.DB.prepare("DELETE FROM oauth_states WHERE state_hash=?").bind(stateHash).run();
+    if (!savedState) return json({ error: "انتهت صلاحية محاولة تسجيل الدخول، حاول مجددًا" }, 400);
+    const redirectUri = new URL("/auth/oauth/" + provider + "/callback", url.origin).toString();
+    let email = "", displayName = "", avatarUrl = "";
+    if (provider === "google") {
+      const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: redirectUri, grant_type: "authorization_code" })
+      });
+      const tokenData = await tokenResponse.json();
+      if (!tokenResponse.ok || !tokenData.access_token) return json({ error: "تعذر التحقق من حساب Google" }, 401);
+      const profileResponse = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", { headers: { authorization: "Bearer " + tokenData.access_token } });
+      const profile = await profileResponse.json();
+      email = String(profile.email || "").toLowerCase();
+      displayName = String(profile.name || "");
+      avatarUrl = String(profile.picture || "");
+    } else {
+      const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
+        method: "POST", headers: { accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code, redirect_uri: redirectUri })
+      });
+      const tokenData = await tokenResponse.json();
+      if (!tokenResponse.ok || !tokenData.access_token) return json({ error: "تعذر التحقق من حساب GitHub" }, 401);
+      const headers = { authorization: "Bearer " + tokenData.access_token, accept: "application/vnd.github+json", "user-agent": "BeSohola" };
+      const profileResponse = await fetch("https://api.github.com/user", { headers });
+      const profile = await profileResponse.json();
+      displayName = String(profile.name || profile.login || "");
+      avatarUrl = String(profile.avatar_url || "");
+      email = String(profile.email || "").toLowerCase();
+      if (!email) {
+        const emailsResponse = await fetch("https://api.github.com/user/emails", { headers });
+        const emails = await emailsResponse.json();
+        email = String((Array.isArray(emails) ? emails.find((x) => x.primary && x.verified) || emails.find((x) => x.verified) : null)?.email || "").toLowerCase();
+      }
+    }
+    if (!email || !email.includes("@")) return json({ error: "لم نستطع الحصول على بريد موثق من الحساب. اجعل بريدك متاحًا ثم حاول مجددًا." }, 400);
+    let user = await env.DB.prepare("SELECT id,profile_complete FROM users WHERE email=?").bind(email).first();
+    if (!user) {
+      const id = uid();
+      const dummyPassword = await passwordHash(randomToken());
+      await env.DB.prepare("INSERT INTO users (id,full_name,email,password_hash,avatar_url,oauth_provider,profile_complete) VALUES (?,?,?,?,?,?,0)")
+        .bind(id, displayName || email.split("@")[0], email, dummyPassword, avatarUrl || null, provider).run();
+      user = { id, profile_complete: 0 };
+    }
+    const token = await createSession(user.id, env);
+    const destination = new URL(env.APP_ORIGIN || "/", url.origin);
+    if (!user.profile_complete) destination.searchParams.set("complete-profile", "1");
+    return new Response(null, { status: 302, headers: { location: destination.toString(), "Set-Cookie": sessionCookie(token) } });
+  }
+  if (request.method === "POST" && path === "/auth/profile") {
+    const user = await currentUser(request, env);
+    if (!user) return json({ error: "سجّل الدخول أولًا" }, 401);
+    const data = await bodyJson(request);
+    const fullName = String(data.fullName || "").trim();
+    const phone = String(data.phone || "").trim();
+    const age = Number(data.age);
+    const country = String(data.country || "").trim();
+    const governorate = String(data.governorate || "").trim();
+    const category = String(data.category || "").trim();
+    if (fullName.length < 2 || fullName.length > 80) return json({ error: "اكتب الاسم بشكل صحيح" }, 400);
+    if (!/^\\+?[0-9\\s()-]{8,20}$/.test(phone)) return json({ error: "رقم الهاتف غير صحيح" }, 400);
+    if (!Number.isInteger(age) || age < 13 || age > 100) return json({ error: "العمر يجب أن يكون بين 13 و100 سنة" }, 400);
+    if (!country || country.length > 80 || !governorate || governorate.length > 80 || !category || category.length > 80) return json({ error: "أكمل الدولة والمحافظة والفئة" }, 400);
+    await env.DB.prepare("UPDATE users SET full_name=?,phone=?,age=?,country=?,governorate=?,category=?,religion=?,profile_complete=1,updated_at=datetime('now') WHERE id=?")
+      .bind(fullName, phone, age, country, governorate, category, data.religion ? String(data.religion).slice(0, 60) : null, user.id).run();
+    return json({ ok: true });
+  }
   if (request.method === "POST" && path === "/auth/register") {
     const data = await bodyJson(request);
     const fullName = String(data.fullName || "").trim();
     const email = String(data.email || "").trim().toLowerCase();
     const password = String(data.password || "");
+    const phone = String(data.phone || "").trim();
+    const age = Number(data.age);
+    const country = String(data.country || "").trim();
+    const governorate = String(data.governorate || "").trim();
+    const category = String(data.category || "").trim();
     if (fullName.length < 2 || fullName.length > 80) return json({ error: "اكتب اسمًا صحيحًا" }, 400);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 190) return json({ error: "البريد الإلكتروني غير صحيح" }, 400);
-    if (password.length < 10 || password.length > 128) return json({ error: "كلمة المرور يجب أن تكون 10 أحرف على الأقل" }, 400);
+    if (!/^\\+?[0-9\\s()-]{8,20}$/.test(phone)) return json({ error: "رقم الهاتف غير صحيح" }, 400);\n    if (!Number.isInteger(age) || age < 13 || age > 100) return json({ error: "العمر يجب أن يكون بين 13 و100 سنة" }, 400);\n    if (!country || !governorate || !category) return json({ error: "أكمل الدولة والمحافظة والفئة" }, 400);\n    if (password.length < 10 || password.length > 128) return json({ error: "كلمة المرور يجب أن تكون 10 أحرف على الأقل" }, 400);
     const id = uid();
     try {
-      await env.DB.prepare("INSERT INTO users (id,full_name,email,password_hash) VALUES (?,?,?,?)")
-        .bind(id, fullName, email, await passwordHash(password)).run();
+      await env.DB.prepare("INSERT INTO users (id,full_name,email,password_hash,phone,age,country,governorate,category,religion,profile_complete) VALUES (?,?,?,?,?,?,?,?,?,?,1)")\n        .bind(id, fullName, email, await passwordHash(password), phone, age, country, governorate, category, data.religion ? String(data.religion).slice(0, 60) : null).run();
     } catch {
       return json({ error: "هذا البريد مسجل بالفعل" }, 409);
     }
