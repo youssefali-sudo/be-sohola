@@ -36,7 +36,7 @@ export default function Home(){
  </main>;
 }
 
-const API_BASE = "https://be-sohola-api.youssefalimf2010.workers.dev";
+const API_BASE = "https://be-sohola-api.youssefalimf2010-7909.workers.dev";
 function AuthModal({onClose}:{onClose:()=>void}){
  const [mode,setMode]=useState<"register"|"login"|"complete">("register");
  const [form,setForm]=useState({fullName:"",email:"",password:"",phone:"",age:"",country:"مصر",governorate:"",category:"طالب",religion:""});
